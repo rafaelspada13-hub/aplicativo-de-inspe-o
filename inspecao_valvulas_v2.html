@@ -1197,6 +1197,7 @@ function telaAditivo(){
   const achar=id=>{ const [vid,k]=id.split("|"); const v=OS.valvulas.find(x=>x.id===vid); return {v,k}; };
   app.querySelectorAll("[data-inc]").forEach(b=>b.onclick=async()=>{
     const {v,k}=achar(b.dataset.inc); const p=v.prop[k]||{horas:{}};
+    if(p.inc&&!confirm("Tirar \""+(p.desc||textoItem(k,v))+"\" da proposta? Os valores ficam guardados; é só tocar em Incluir para voltar.")) return;
     p.inc=!p.inc; v.atualizado=new Date().toISOString();
     if(p.inc&&!p.desc) p.desc=(v.nc[k]&&v.nc[k].rec)?v.nc[k].rec.slice(0,90):textoItem(k,v);
     if(p.inc&&!p.mk&&!p.preco&&local("nv:ultimoMk")) p.mk=local("nv:ultimoMk"); // começa com o último markup usado neste aparelho
