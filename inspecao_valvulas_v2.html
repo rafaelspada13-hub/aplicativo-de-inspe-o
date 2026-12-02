@@ -426,13 +426,9 @@ function resultadoValv(v){ const nc=valvulaTemNC(v),fa=valvulaTemFalta(v);
 
 function blocoValv(v){ return v.condenada?"c":!v.tipo||!valvulaCompleta(v)?"i":valvulaTemNC(v)?"n":valvulaTemFalta(v)?"f":"o"; }
 function metaOS(o){ return {id:o.id,numero:o.numero,clienteId:o.clienteId,data:o.data,
-  qtd:(o.valvulas||[]).length,situacao:situacaoOS(o),criado:o.criado,bl:(o.valvulas||[]).map(blocoValv).join("")}; }
-function situacaoOS(o){
-  if(o.concluida) return "CONCLUÍDA"; // encerrada à mão (serviço terminado e entregue)
-  if(!o.valvulas.length) return "SEM VÁLVULAS";
-  const todas=o.valvulas.every(v=>v.condenada||valvulaCompleta(v)); // condenada não precisa de avaliação completa
-  if(!todas || !o.a1) return "EM ANDAMENTO";
-  return o.valvulas.some(valvulaTemNC) ? "COM ADITIVO" : "CONCLUÍDA";
+  qtd:(o.valvulas||[]).length,situacao:situacaoOS(o),criado:o.criado,bl:(o.valvulas||[]).map(blocoValv).join(""),mv:2}; }
+function situacaoOS(o){ // a OS segue em andamento (com ou sem aditivo) até alguém marcar como concluída
+  return o.concluida?"CONCLUÍDA":"EM ANDAMENTO";
 }
 
 function taxasDo(p){ const taxa={}; (cfg.taxas||[]).forEach(t=>{ taxa[t.id]=t.valor; }); return Object.assign(taxa,p.taxas||{}); }
@@ -742,8 +738,8 @@ function legenda(bl){ const n=contaBl(bl); return `<div class="leg">`+"oncfi".sp
 const SELO={"CONCLUÍDA":["concluida","concluída"],"COM ADITIVO":["aditivo","com aditivo"],"EM ANDAMENTO":["andamento","em andamento"],"SEM VÁLVULAS":["vazia","sem válvulas"]};
 function seloOS(sit){ const [c,t]=SELO[sit||"EM ANDAMENTO"]||SELO["EM ANDAMENTO"]; return `<span class="selo ${c}">${t}</span>`; }
 async function completarMetas(){ // índices antigos não têm a faixa de válvulas: calcula uma vez
-  if(!indice.some(m=>m.bl==null)) return false;
-  for(let i=0;i<indice.length;i++){ if(indice[i].bl!=null) continue; const o=await get("os:"+indice[i].id); if(o) indice[i]=metaOS(o); }
+  if(!indice.some(m=>m.bl==null||m.mv!==2)) return false;
+  for(let i=0;i<indice.length;i++){ if(indice[i].bl!=null&&indice[i].mv===2) continue; const o=await get("os:"+indice[i].id); if(o) indice[i]=metaOS(o); }
   await set("os:index",indice); return true; }
 function abrirNovaOS(){ aba="os"; OS=novaOS(); tela="os"; render(); }
 function fabNovaOS(){ const f=document.createElement("button"); f.className="fab"; f.id="fab"; f.setAttribute("aria-label","Abrir nova OS");
@@ -794,8 +790,7 @@ function telaInicio(){
 function telaOSs(){
   cab("Ordens de serviço","New Válvulas",false); prog(null);
   const q=filtro.trim().toLowerCase();
-  const passa={todas:()=>true,andamento:m=>m.situacao==="EM ANDAMENTO"||m.situacao==="SEM VÁLVULAS"||!m.situacao,
-    aditivo:m=>m.situacao==="COM ADITIVO",concluida:m=>m.situacao==="CONCLUÍDA"}[osFiltro]||(()=>true);
+  const passa={todas:()=>true,andamento:m=>m.situacao!=="CONCLUÍDA",concluida:m=>m.situacao==="CONCLUÍDA"}[osFiltro]||(()=>true);
   const vis=indice.filter(passa).filter(m=>{ if(!q) return true;
     const cli=(clientes.find(c=>c.id===m.clienteId)||{}).nome||"";
     return [m.numero,cli].join(" ").toLowerCase().includes(q); });
@@ -812,7 +807,7 @@ function telaOSs(){
       <b>${!bi.ultimo?"Você ainda não fez backup.":"Último backup há "+bi.dias+" dia"+(bi.dias===1?"":"s")+"."}</b>
       ${bi.pend?" "+bi.pend+" alteração(ões) sem cópia de segurança.":""} Faça um backup e guarde no seu servidor.
       <button class="btn primary" id="bkpnow" style="margin-top:9px;min-height:46px">Fazer backup agora</button></div>`:"";
-  const pills=[["todas","Todas"],["andamento","Em andamento"],["aditivo","Com aditivo"],["concluida","Concluídas"]]
+  const pills=[["todas","Todas"],["andamento","Em andamento"],["concluida","Concluídas"]]
     .map(([k,n])=>`<button data-f="${k}" aria-pressed="${osFiltro===k}">${n}</button>`).join("");
   app.innerHTML=banner+(indice.length?`<label class="busca">${svg(ICONE.busca,18)}<input id="busca" type="search" value="${esc(filtro)}" placeholder="Número da OS ou cliente" aria-label="Buscar por número da OS ou cliente"></label>
       <div class="pills" role="group" aria-label="Filtrar por situação">${pills}</div>`:"")
@@ -827,7 +822,7 @@ function telaOSs(){
   setDock("",true); if(!document.getElementById("fab")) fabNovaOS();
   app.querySelectorAll("[data-o]").forEach(b=>b.onclick=async()=>{
     if(await abrirOS(b.dataset.o)){ tela="os"; render(); } else aviso("Não foi possível abrir esta OS."); });
-  if(indice.some(m=>m.bl==null)) completarMetas().then(ok=>{ if(ok&&aba==="os"&&tela==="lista") telaOSs(); });
+  if(indice.some(m=>m.bl==null||m.mv!==2)) completarMetas().then(ok=>{ if(ok&&aba==="os"&&tela==="lista") telaOSs(); });
 }
 
 /* ---------------- tela da OS */
