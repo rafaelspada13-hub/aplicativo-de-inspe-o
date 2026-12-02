@@ -260,6 +260,8 @@ h2{font-size:11.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase
 .seg button{border:0;background:none;font:600 14px Inter,sans-serif;min-height:42px;border-radius:9px;color:#33433E;cursor:pointer}
 .seg button[aria-pressed="true"]{background:#fff;color:var(--navy);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .empty{padding:40px 20px}
+.exec{margin-top:10px;border-top:1px dashed var(--rule);padding-top:8px}
+.exec-hd{font-size:11.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#1F4E79;margin:2px 0 8px}
 .mkb{display:flex;gap:5px}.mkb button{border:1.5px solid #D5DDDA;background:#fff;border-radius:999px;font:650 12.5px Inter,sans-serif;padding:0 10px;min-height:34px;color:#33433E;cursor:pointer}
 .mkb button[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:#fff}
 .calc .l input[data-f="mk"]{width:70px}
@@ -432,6 +434,17 @@ function situacaoOS(o){
   return o.valvulas.some(valvulaTemNC) ? "COM ADITIVO" : "CONCLUÍDA";
 }
 
+function taxasDo(p){ const taxa={}; (cfg.taxas||[]).forEach(t=>{ taxa[t.id]=t.valor; }); return Object.assign(taxa,p.taxas||{}); }
+const temValor=x=>x!=null&&String(x).trim()!=="";
+function horasReais(p){ // horas executadas; onde não foi lançado, vale o planejado
+  const h=Object.assign({},p.horas||{}); const r=(p.real||{}).horas||{};
+  for(const id in r) if(temValor(r[id])) h[id]=r[id]; return h; }
+function custoReal(p){ if(!p.real) return null; const taxa=taxasDo(p), h=horasReais(p);
+  let c=temValor(p.real.material)?numBR(p.real.material):(Number(p.material)||0);
+  for(const id in h) c+=numBR(h[id])*(Number(taxa[id])||0); return c; }
+function difHoras(p){ // [{nome, plan, real}] só onde a hora real foi lançada
+  const r=(p.real||{}).horas||{}; return (cfg.taxas||[]).filter(t=>temValor(r[t.id])).map(t=>({nome:t.nome,plan:numBR((p.horas||{})[t.id]),real:numBR(r[t.id])})); }
+const fmtH=n=>(Math.round(n*10)/10).toLocaleString("pt-BR")+" h";
 function custoItem(p){ let c=Number(p.material)||0;
   const taxa={}; (cfg.taxas||[]).forEach(t=>{ taxa[t.id]=t.valor; });
   Object.assign(taxa,p.taxas||{}); // taxas congeladas na geração da proposta valem sobre as atuais
@@ -1152,6 +1165,19 @@ function telaAditivo(){
           <input type="text" inputmode="decimal" data-p="${id}" data-f="mk" value="${esc(p.mk??"")}" placeholder="ex.: 2,5" aria-label="Markup"></div>
         <div class="tot" style="font-size:15.5px"><span>Preço ao cliente</span><b data-preco="${id}">${brl(precoItem(p))}</b></div>
         <div class="tot"><span>Margem</span><b data-margem="${id}" class="${precoItem(p)-custoItem(p)>=0?"mg-ok":"mg-bad"}">${brl(precoItem(p)-custoItem(p))}</b></div>
+        <div data-hint="${id}" class="note" style="margin:6px 0 0"></div>
+        <div class="exec">
+          ${p.real?`<div class="exec-hd">Executado (real)${p.real.em?` · lançado em ${esc(p.real.em)}`:""}</div>
+            <div class="l"><span>Material real (R$)</span><input type="number" inputmode="decimal" data-r="${id}" data-f="material" value="${esc(p.real.material??"")}" placeholder="${esc(p.material??"")}"></div>
+            ${(cfg.taxas||[]).map(t=>`<div class="l"><span>${esc(t.nome)} — horas reais</span>
+              <input type="number" inputmode="decimal" data-r="${id}" data-f="h:${t.id}" value="${esc(((p.real.horas||{})[t.id])??"")}" placeholder="${esc((p.horas||{})[t.id]??"")}"></div>`).join("")}
+            <input data-r="${id}" data-f="obs" value="${esc(p.real.obs??"")}" placeholder="Observação (ex.: eixo mais empenado que o previsto)"
+              style="width:100%;margin-top:4px;border:1px solid var(--rule);border-radius:9px;padding:9px;font:inherit;font-size:14px">
+            <div data-dif="${id}" class="note" style="margin:8px 0 2px"></div>
+            <div class="tot"><span>Custo real</span><b data-creal="${id}">${brl(custoReal(p))}</b></div>
+            <div class="tot"><span>Margem real</span><b data-mreal="${id}" class="${precoItem(p)-custoReal(p)>=0?"mg-ok":"mg-bad"}">${brl(precoItem(p)-custoReal(p))}</b></div>`
+          :`<button type="button" class="btn ghost" data-exec="${id}" style="min-height:44px;font-size:14px;margin-top:8px">Lançar o que foi executado</button>`}
+        </div>
       </div>`:"";
       return `<div class="prop"><div class="hd"><div class="g">
         <div style="font-size:11px;color:var(--steel);font-weight:600">Item ${a.v.item} · ${esc(a.v.tag)} · A-${+a.k.split("-")[1]+1}</div>
@@ -1162,6 +1188,7 @@ function telaAditivo(){
         ${calc}</div>`; }).join("")+`</div>
     <div class="big">
       <div class="tot"><span>Custo total</span><b id="tCusto">${brl(T.custo)}</b></div>
+      ${ad.some(a=>a.p.inc&&a.p.real)?`<div class="tot"><span>Custo real (executado)</span><b id="tCustoReal"></b></div>`:""}
       <div class="tot"><span>Preço ao cliente</span><b id="tPreco">${brl(T.preco)}</b></div>
       <div class="tot"><span>Margem</span><b id="tMargem" class="${T.margem>=0?"mg-ok":"mg-bad"}">${brl(T.margem)}${T.preco>0?" · "+T.pct.toFixed(1)+"%":""}</b></div>
     </div>
@@ -1174,6 +1201,14 @@ function telaAditivo(){
     if(p.inc&&!p.desc) p.desc=(v.nc[k]&&v.nc[k].rec)?v.nc[k].rec.slice(0,90):textoItem(k,v);
     if(p.inc&&!p.mk&&!p.preco&&local("nv:ultimoMk")) p.mk=local("nv:ultimoMk"); // começa com o último markup usado neste aparelho
     v.prop[k]=p; await salvar(); telaAditivo(); });
+  app.querySelectorAll("[data-exec]").forEach(b=>b.onclick=async()=>{
+    const {v,k}=achar(b.dataset.exec); const p=v.prop[k]; if(!p) return;
+    p.real={horas:{},em:hoje()}; v.atualizado=new Date().toISOString(); await salvar(); telaAditivo();
+    const el=app.querySelector(`[data-r="${b.dataset.exec}"]`); if(el) el.scrollIntoView({block:"center"}); });
+  app.querySelectorAll("[data-r]").forEach(i=>i.oninput=()=>{
+    const {v,k}=achar(i.dataset.r), f=i.dataset.f, p=v.prop[k]; if(!p||!p.real) return;
+    if(f.startsWith("h:")){ p.real.horas=p.real.horas||{}; p.real.horas[f.slice(2)]=i.value; } else p.real[f]=i.value;
+    p.real.em=hoje(); v.atualizado=new Date().toISOString(); pintaTotais(); autoSalvar(); });
   app.querySelectorAll("[data-p]").forEach(i=>i.oninput=()=>{
     const {v,k}=achar(i.dataset.p), f=i.dataset.f, p=v.prop[k]||{horas:{}};
     if(f.startsWith("h:")){ p.horas=p.horas||{}; p.horas[f.slice(2)]=i.value; } else p[f]=i.value;
@@ -1185,9 +1220,23 @@ function telaAditivo(){
     if(inp){ inp.value=b.dataset.val; inp.oninput(); } });
   function pintaTotais(){ const txt=(sel,t,cls)=>{ const e=app.querySelector(sel); if(e){ e.textContent=t; if(cls) e.className=cls; } };
     aditivosOS(OS).forEach(a=>{ const id=a.v.id+"|"+a.k, c=custoItem(a.p), pr=precoItem(a.p), m=pr-c;
-      txt(`[data-custo="${id}"]`,brl(c)); txt(`[data-preco="${id}"]`,brl(pr)); txt(`[data-margem="${id}"]`,brl(m),m>=0?"mg-ok":"mg-bad"); });
+      txt(`[data-custo="${id}"]`,brl(c)); txt(`[data-preco="${id}"]`,brl(pr)); txt(`[data-margem="${id}"]`,brl(m),m>=0?"mg-ok":"mg-bad");
+      if(a.p.real){ const cr=custoReal(a.p); txt(`[data-creal="${id}"]`,brl(cr)); txt(`[data-mreal="${id}"]`,brl(pr-cr),pr-cr>=0?"mg-ok":"mg-bad");
+        txt(`[data-dif="${id}"]`,difHoras(a.p).map(d=>`${d.nome}: ${fmtH(d.plan)} planejadas → ${fmtH(d.real)} executadas (${d.real>=d.plan?"+":""}${fmtH(d.real-d.plan)})`).join(" · ")); } });
+    if(aditivosOS(OS).some(a=>a.p.inc&&a.p.real)) txt("#tCustoReal",brl(aditivosOS(OS).filter(a=>a.p.inc).reduce((t,a)=>t+(a.p.real?custoReal(a.p):custoItem(a.p)),0)));
     const T=totaisOS(OS); txt("#tCusto",brl(T.custo)); txt("#tPreco",brl(T.preco));
     txt("#tMargem",brl(T.margem)+(T.preco>0?" · "+T.pct.toFixed(1)+"%":""),T.margem>=0?"mg-ok":"mg-bad"); }
+
+  pintaTotais();
+  (async()=>{ // histórico do mesmo serviço (mesmo componente e tipo de válvula) em outras OS
+    const oss=cacheOS||await carregarTodas(); if(tela!=="aditivo") return;
+    const hist=[]; linhasHistorico(oss).forEach(l=>{ if(l.osId===OS.id) return;
+      l.ad.filter(a=>a.p.inc).forEach(a=>hist.push({os:l.os,data:l.data,tipo:l.v.tipo,texto:a.texto,p:a.p})); });
+    aditivosOS(OS).filter(a=>a.p.inc).forEach(a=>{ const el=app.querySelector(`[data-hint="${a.v.id}|${a.k}"]`); if(!el) return;
+      const ig=hist.filter(h=>h.texto===a.texto&&h.tipo===a.v.tipo); if(!ig.length) return;
+      const u=ig[ig.length-1], dif=difHoras(u.p);
+      el.textContent=`Já feito ${ig.length}× em ${TIPOS[a.v.tipo].nome.toLowerCase()}. Último: OS ${u.os}, ${brl(precoItem(u.p))}`+
+        (dif.length?" · "+dif.map(d=>`${d.nome} ${fmtH(d.plan)} planejadas, ${fmtH(d.real)} reais`).join(" · "):"")+"."; }); })();
 
   setDock(`<button class="btn primary" id="volta">Voltar para a OS</button>
            <button class="btn ghost" id="pp">Gerar proposta de aditivo</button>`);
@@ -1262,6 +1311,18 @@ function telaHistorico(){
     const ranking=Object.entries(compGeral).sort((a,b)=>b[1]-a[1]).slice(0,6);
 
     const gs=Object.entries(grupos).sort((a,b)=>b[1].n-a[1].n);
+    // serviços do aditivo com o executado lançado
+    const servs=[]; vis.forEach(l=>l.ad.filter(a=>a.p.inc&&a.p.real).forEach(a=>servs.push({l,a})));
+    const porMaq={}; servs.forEach(({a})=>difHoras(a.p).forEach(d=>{ const m=porMaq[d.nome]=porMaq[d.nome]||{plan:0,real:0,n:0}; m.plan+=d.plan; m.real+=d.real; m.n++; }));
+    const htmlServ=servs.length?`<h2>Serviços: planejado × executado</h2>
+      ${Object.keys(porMaq).length?`<div class="big" style="margin-top:0">`+Object.entries(porMaq).map(([n,m])=>{ const pct=m.plan?Math.round((m.real-m.plan)/m.plan*100):0;
+        return `<div class="tot"><span>${esc(n)} <small style="color:var(--steel)">(${m.n} serviço${m.n===1?"":"s"})</small></span><b class="${m.real>m.plan?"mg-bad":"mg-ok"}">${fmtH(m.plan)} → ${fmtH(m.real)}${m.plan?` · ${pct>=0?"+":""}${pct}%`:""}</b></div>`; }).join("")+`</div>`:""}
+      <div class="list" style="margin-top:12px">`+servs.slice().reverse().map(({l,a})=>{ const pr=precoItem(a.p), cp=custoItem(a.p), cr=custoReal(a.p), dif=difHoras(a.p);
+        return `<div class="row" style="cursor:default;display:block"><b>${esc(a.p.desc||a.texto)}</b>
+          <small>OS ${esc(l.os)} · ${esc(l.cliente)} · ${esc(l.v.tag)} · ${esc(l.tipo)}${l.bitola?" "+esc(l.bitola)+'"':""}</small>
+          ${dif.length?`<small style="white-space:normal;color:var(--ink)">${dif.map(d=>`${esc(d.nome)}: ${fmtH(d.plan)} → <b style="display:inline;font-size:inherit">${fmtH(d.real)}</b>`).join(" · ")}</small>`:""}
+          <small style="white-space:normal">Cobrado ${brl(pr)} · margem prevista ${brl(pr-cp)} · <span class="${pr-cr>=0?"mg-ok":"mg-bad"}">real ${brl(pr-cr)}</span></small>
+          ${a.p.real.obs?`<small style="white-space:normal">Obs.: ${esc(a.p.real.obs)}</small>`:""}</div>`; }).join("")+`</div>`:"";
 
     app.innerHTML=`<label class="f" style="background:#fff;border:1px solid var(--rule);border-radius:12px;margin-bottom:11px">
         <span>Buscar por fabricante, modelo, tipo, cliente, OS ou TAG</span>
@@ -1272,6 +1333,7 @@ function telaHistorico(){
         <div class="tot"><span>Aditivos propostos</span><b>${brl(totalPreco)}</b></div>
         <div class="tot"><span>Margem dos aditivos</span><b class="${totalPreco-totalCusto>=0?"mg-ok":"mg-bad"}">${brl(totalPreco-totalCusto)}</b></div>
       </div>
+      ${htmlServ}
       ${ranking.length?`<h2>Componentes que mais reprovam</h2><div class="card">`+ranking.map(([c,n])=>
         `<div class="item" style="padding:9px 13px;display:flex;gap:10px;align-items:center">
           <div style="flex:1;font-size:15px">${esc(c)}</div><b style="color:var(--nc)">${n}</b></div>`).join("")+`</div>`:""}
