@@ -246,7 +246,7 @@ h2{font-size:11.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase
 .blocos{display:flex;gap:3px}.blocos i{flex:1 1 0;height:10px;border-radius:3px}
 .leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--steel)}
 .leg span{display:flex;align-items:center;gap:6px}.leg i{width:8px;height:8px;border-radius:50%;display:inline-block}
-.pills{display:flex;gap:8px;overflow-x:auto;margin:0 -16px 12px;padding:2px 16px;scrollbar-width:none}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;padding:2px 0}
 .pills button{border:0;font:600 13px Inter,sans-serif;padding:0 14px;min-height:38px;border-radius:999px;background:#fff;color:#33433E;box-shadow:inset 0 0 0 1px #D5DDDA;white-space:nowrap;cursor:pointer}
 .pills button[aria-pressed="true"]{background:var(--navy);color:#fff;box-shadow:none}
 .busca{display:flex;align-items:center;gap:10px;background:#fff;border-radius:14px;padding:0 14px;min-height:50px;box-shadow:var(--sombra);margin-bottom:12px}
@@ -428,6 +428,7 @@ function blocoValv(v){ return v.condenada?"c":!v.tipo||!valvulaCompleta(v)?"i":v
 function metaOS(o){ return {id:o.id,numero:o.numero,clienteId:o.clienteId,data:o.data,
   qtd:(o.valvulas||[]).length,situacao:situacaoOS(o),criado:o.criado,bl:(o.valvulas||[]).map(blocoValv).join("")}; }
 function situacaoOS(o){
+  if(o.concluida) return "CONCLUÍDA"; // encerrada à mão (serviço terminado e entregue)
   if(!o.valvulas.length) return "SEM VÁLVULAS";
   const todas=o.valvulas.every(v=>v.condenada||valvulaCompleta(v)); // condenada não precisa de avaliação completa
   if(!todas || !o.a1) return "EM ANDAMENTO";
@@ -887,7 +888,8 @@ function telaOS(){
     </div>${(()=>{ const l=assinaturas().map((a,i)=>[a,i]).filter(([a])=>assOk(a)); if(l.length<2) return "";
       const sel=(id,rot,doc)=>`<label class="f"><span>${rot}</span><select id="${id}">${l.map(([a,i])=>`<option value="${i}" ${i===idxAss(doc)?"selected":""}>${esc(a.nome||"Assinatura "+(i+1))}</option>`).join("")}<option value="-1" ${idxAss(doc)<0?"selected":""}>Sem assinatura</option></select></label>`;
       return `<div class="r2">${sel("osassL","Assina o laudo","laudo")}${sel("osassA","Assina o aditivo","aditivo")}</div>`; })()}</div>
-    <h2>Situação</h2><div class="verdict ${s==="CONCLUÍDA"?"v-lib":"v-pend"}">${s}</div>
+    <h2>Situação</h2><div class="verdict ${s==="CONCLUÍDA"?"v-lib":"v-pend"}">${s}${OS.concluida?`<small style="display:block;font-size:12.5px;font-weight:500;margin-top:4px">concluída em ${esc(OS.concluida)}</small>`:""}</div>
+    ${OS.valvulas.length?`<button class="btn ${OS.concluida?"ghost":"primary"}" id="concl" style="margin-top:10px">${OS.concluida?"Reabrir OS":"Marcar OS como concluída"}</button>`:""}
     <button id="del" style="display:block;margin:28px auto 6px;background:none;border:0;color:var(--nc);font:inherit;font-size:14px;text-decoration:underline;padding:10px;cursor:pointer">Excluir esta OS</button>`;
 
   const dupEl=document.getElementById("osdup");
@@ -951,6 +953,12 @@ function telaOS(){
     const inc=OS.valvulas.filter(v=>!v.condenada&&!valvulaCompleta(v));
     if(inc.length){ aviso("Laudo bloqueado: item "+inc.map(v=>v.item).join(", ")+" incompleto. Marque todos os componentes e, nas não conformidades, foto, destino e recomendação."); return; }
     await salvar(); await liberarAssinatura("laudo"); pdfLaudo(); };
+  const cb=document.getElementById("concl");
+  if(cb) cb.onclick=async()=>{
+    if(!String(OS.numero||"").trim()||!OS.clienteId){ aviso("Preencha número da OS e cliente."); return; }
+    if(OS.concluida){ if(!confirm("Reabrir esta OS?")) return; delete OS.concluida; }
+    else { if(!confirm("Marcar a OS "+OS.numero+" como concluída? Ela passa para o filtro Concluídas e pode ser reaberta depois.")) return; OS.concluida=hoje(); }
+    await salvar(); telaOS(); aviso(OS.concluida?"OS concluída.":"OS reaberta."); };
   document.getElementById("del").onclick=async()=>{
     if(!confirm("Excluir esta OS com todas as válvulas e fotos? Não tem como desfazer.")) return;
     await apagarOS(OS.id); tela="lista"; OS=null; render(); };
